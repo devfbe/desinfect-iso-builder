@@ -289,7 +289,8 @@ done
 while IFS= read -r -d '' f; do
     rel="${f#"$MNT"/}"
     case "$rel" in DESINFECT-WINDOWS/logs/*|DESINFECT-WINDOWS/keys/*) continue ;; esac
-    [[ -n "${WANT[$rel]:-}" ]] || warn "unknown file on the stick: $rel (not written by this script - check it, it may come from the infected machine)"
+    # printf %q: the name comes from the infected machine and may contain terminal escapes
+    [[ -n "${WANT[$rel]:-}" ]] || warn "unknown file on the stick: $(printf '%q' "$rel") (not written by this script - check it, it may come from the infected machine)"
 done < <(find "$MNT/DESINFECT-WINDOWS" -type f -print0 2>/dev/null)
 echo "    $(( ${#rels[@]} - ${#todo[@]} )) unchanged, ${#todo[@]} to write"
 free=$(df -B1 --output=avail "$MNT" | tail -1)
