@@ -42,7 +42,7 @@ echo "Report: $out"
 echo "Limits: files > 300 MB are skipped by ClamAV, > 100 MB by YARA; pagefile/hiberfil/swapfile are never scanned."
 
 # --- ClamAV --------------------------------------------------------------
-clamd_pid=""
+clamd_pid=""; clam_rc=0   # ClamAV: 0 = clean, 1 = hits, 2 = errors
 stop_clamd() { [[ -n "$clamd_pid" ]] && kill "$clamd_pid" 2>/dev/null; true; }
 trap stop_clamd EXIT
 if [[ -d "$DB" ]]; then
@@ -61,20 +61,31 @@ DetectPUA yes
 ExcludePath (pagefile|hiberfil|swapfile)\.sys$
 LogFile $out/clamd.log
 CONF
+        rm -f "$sock"   # a leftover socket from a killed clamd would look "ready"
         echo "Starting clamd with $(nproc) threads (loading the database takes about a minute)"
         clamd --config-file="$conf" &
         clamd_pid=$!
-        for _ in $(seq 1 180); do [[ -S "$sock" ]] && break; sleep 1; done
-        [[ -S "$sock" ]] || { echo "clamd did not start, see $out/clamd.log"; exit 1; }
+        ready=0
+        for _ in $(seq 1 300); do
+            kill -0 "$clamd_pid" 2>/dev/null || { echo "clamd exited while starting (out of memory?), see $out/clamd.log"; echo "clamd did not start" > "$out/clamav-ERROR"; exit 1; }
+            if clamdscan --config-file="$conf" --ping 1 >/dev/null 2>&1; then ready=1; break; fi
+            sleep 1
+        done
+        [[ $ready -eq 1 ]] || { echo "clamd did not answer within 5 minutes, see $out/clamd.log"; echo "clamd timeout" > "$out/clamav-ERROR"; exit 1; }
+        echo "clamd is ready, scanning"
         clamdscan --config-file="$conf" --multiscan --fdpass --infected \
-            --log="$out/clamav.log" "${paths[@]}" || true
+            --log="$out/clamav.log" "${paths[@]}" || clam_rc=$?
         stop_clamd; clamd_pid=""
     else
         clamscan --database="$DB" -r -i --max-filesize=300M --max-scansize=600M \
             --detect-pua=yes --exclude='(pagefile|hiberfil|swapfile)\.sys$' \
-            --log="$out/clamav.log" "${paths[@]}" || true
+            --log="$out/clamav.log" "${paths[@]}" || clam_rc=$?
     fi
     grep -E 'FOUND$' "$out/clamav.log" > "$out/clamav-found.txt" || true
+    if [[ $clam_rc -ge 2 ]]; then
+        echo "ClamAV ended with errors (rc=$clam_rc) - the result is INCOMPLETE, see $out/clamav.log"
+        echo "rc=$clam_rc" > "$out/clamav-ERROR"
+    fi
 else
     echo "No ClamAV database in this ISO (generic build) - skipping ClamAV."
 fi
@@ -107,7 +118,7 @@ fi
 
 echo
 echo "== Summary ($out)"
-echo "ClamAV hits: $(wc -l < "$out/clamav-found.txt" 2>/dev/null || echo 0)"
+echo "ClamAV hits: $(wc -l < "$out/clamav-found.txt" 2>/dev/null || echo 0)$([[ -f "$out/clamav-ERROR" ]] && echo "  (ClamAV had ERRORS, result incomplete)")"
 echo "YARA hits:   $(wc -l < "$out/yara-found.txt" 2>/dev/null || echo 0)"
 echo "Note: PUA.* and Packer heuristics often hit signed vendor files. Check the signer (osslsigncode verify -in FILE) before deleting anything."
 ls "$out"

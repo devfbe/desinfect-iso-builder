@@ -50,10 +50,10 @@ PUBLIC_DNS="9.9.9.9"
 list_wifi() {
     local i phy drv ap bands conn
     for i in $(iw dev 2>/dev/null | awk '/Interface/{print $2}'); do
-        phy="phy$(cat "/sys/class/net/$i/phy80211/index" 2>/dev/null || echo '?')"
+        phy="$(cat "/sys/class/net/$i/phy80211/name" 2>/dev/null || echo '?')"
         drv="$(basename "$(readlink -f "/sys/class/net/$i/device/driver" 2>/dev/null)" 2>/dev/null || echo '?')"
-        ap="$(iw phy "$phy" info 2>/dev/null | phy_ap_mode)"
-        bands="$(iw phy "$phy" info 2>/dev/null | phy_bands)"
+        ap="$( (iw phy "$phy" info 2>/dev/null || true) | phy_ap_mode)"
+        bands="$( (iw phy "$phy" info 2>/dev/null || true) | phy_bands)"
         conn="$(nmcli -t -f DEVICE,CONNECTION device 2>/dev/null | awk -F: -v d="$i" '$1==d{print $2}')"
         echo "$i|$drv|$ap|$bands|${conn:--}"
     done
@@ -151,7 +151,7 @@ cmd_up() {
 
     local uplink=""
     if [[ $nat -eq 1 ]]; then
-        uplink="$(ip -4 route get 1.1.1.1 | sed -n 's/.* dev \([^ ]*\).*/\1/p')"
+        uplink="$(ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* dev \([^ ]*\).*/\1/p' || true)"
         [[ -n "$uplink" && "$uplink" != "$IF" ]] || die "no uplink found for --nat (LAN cable or second Wi-Fi needed)"
         [[ "$uplink" != tailscale* && "$uplink" != wg* && "$uplink" != tun* ]] ||
             die "the default route goes through $uplink (VPN / exit node?) - refusing NAT"

@@ -58,7 +58,8 @@ status() {
         local c y
         c="$(wc -l < "$last/clamav-found.txt" 2>/dev/null || echo 0)"
         y="$(wc -l < "$last/yara-found.txt" 2>/dev/null || echo 0)"
-        if [[ $((c + y)) -gt 0 ]]; then s+="Scan    $(bad "ClamAV $c / YARA $y hits") ($(basename "$last"))\n"
+        if [[ -f "$last/clamav-ERROR" ]]; then s+="Scan    $(bad "ClamAV had errors, incomplete") ($(basename "$last"))\n"
+        elif [[ $((c + y)) -gt 0 ]]; then s+="Scan    $(bad "ClamAV $c / YARA $y hits") ($(basename "$last"))\n"
         else s+="Scan    $(ok "no hits") ($(basename "$last"))\n"; fi
     fi
     last="$(ls -t "$REP"/autoruns-*.txt 2>/dev/null | head -1)"

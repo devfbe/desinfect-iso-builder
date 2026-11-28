@@ -18,4 +18,8 @@ for m in "${mods[@]}"; do
     n=$((n + 1))
     "$SP/bin/python3" -c "import $m" 2>/dev/null || { echo "MISSING python module: $m"; missing=$((missing + 1)); }
 done
+# capa is a repackaged PyInstaller binary: make sure it actually starts
+n=$((n + 1))
+if "$SP/bin/capa" --version >/dev/null 2>&1; then echo "capa starts: $("$SP/bin/capa" --version 2>&1 | head -1)"
+else echo "BROKEN: capa does not start"; missing=$((missing + 1)); fi
 if [[ $missing -eq 0 ]]; then echo "PASS: all $n tools and modules present"; else echo "FAIL: $missing of $n missing"; exit 1; fi

@@ -57,7 +57,13 @@ foreach ($v in $missing) {
     }
 }
 
-# Raw manage-bde output as a fallback (e.g. if the PowerShell module is missing)
+# Write what we have now: the fallback below must never cost us the keys.
+Set-Content -Path $OutFile -Value $out -Encoding UTF8
+Write-Host "Saved: $OutFile" -ForegroundColor Green
+
+# Raw manage-bde output as a fallback (e.g. if the PowerShell module is missing).
+# manage-bde may write to stderr for unencrypted drives; with 'Stop' that would abort.
+$ErrorActionPreference = 'Continue'
 Say ''
 Say ('=' * 70)
 Say 'manage-bde -status / -protectors -get:'
@@ -68,7 +74,7 @@ foreach ($drv in (Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3').Devic
 
 Set-Content -Path $OutFile -Value $out -Encoding UTF8
 Write-Host ''
-Write-Host "Saved: $OutFile" -ForegroundColor Green
+Write-Host "Saved with manage-bde details: $OutFile" -ForegroundColor Green
 Write-Host 'WARNING: anyone with this key can read the disk.' -ForegroundColor Yellow
 Write-Host '         Delete the file from the stick after the work, or give it to the owner.' -ForegroundColor Yellow
 

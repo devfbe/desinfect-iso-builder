@@ -207,7 +207,7 @@ in
 
   environment.systemPackages = helpers ++ [ capa msitools ] ++ (with pkgs; [
     # Scanners and rules
-    clamav yara yara-x chainsaw yargen
+    clamav yara yara-x chainsaw
     # Disks, file systems, encryption
     dislocker ntfs3g exfatprogs e2fsprogs dosfstools cryptsetup parted gptfdisk smartmontools nvme-cli hdparm
     ddrescue testdisk sleuthkit libewf qemu-utils

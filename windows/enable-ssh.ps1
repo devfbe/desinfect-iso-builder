@@ -110,7 +110,8 @@ $svc = Get-Service sshd -ErrorAction SilentlyContinue
 if ($svc -and -not $state.InstallMethod) {
     $state.InstallMethod = 'preexisting'
     $state.PrevStartType = [string]$svc.StartType
-    Write-Host "sshd already exists (StartType: $($svc.StartType)), using it."
+    Save-State
+    Write-Host "sshd already exists (StartType: $($svc.StartType)), using it. DISABLE-SSH restores this StartType."
 } elseif (-not $svc) {
     if (Test-Path $ZipPath) {
         Write-Host "Installing from $ZipPath to $InstDir"
@@ -154,6 +155,11 @@ foreach ($p in @($SshData, (Join-Path $SshData 'sshd_config'), (Join-Path $SshDa
 Write-Host "Checked ${SshData} (where present): no junctions, no write access for non-admins."
 
 # Start once so that host keys and the default sshd_config get created
+# A disabled service cannot be started; the original StartType is in state.json.
+if ((Get-Service sshd).StartType -eq 'Disabled') {
+    Write-Host 'sshd is disabled - setting it to Manual for now.'
+    Set-Service sshd -StartupType Manual
+}
 Start-Service sshd
 Start-Sleep -Seconds 2
 Stop-Service sshd
