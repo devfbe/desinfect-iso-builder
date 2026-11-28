@@ -1,0 +1,5 @@
+config.env
+cache/
+result
+result-*
+.superpowers/
