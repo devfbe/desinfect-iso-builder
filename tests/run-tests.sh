@@ -57,4 +57,14 @@ check "no AP mode (AP/VLAN under software modes does not count)" no "$(phy_ap_mo
 check "bands 2.4/5/6" "2.4/5/6 GHz" "$(phy_bands < "$ROOT/tests/data/iw-phy-ap.txt")"
 check "band 2.4 only" "2.4 GHz" "$(phy_bands < "$ROOT/tests/data/iw-phy-noap.txt")"
 
+echo "== stick manifest path checks (lib/stick.sh)"
+# shellcheck source=SCRIPTDIR/../lib/stick.sh
+source "$ROOT/lib/stick.sh"
+for good in "DESINFECT-WINDOWS/enable-ssh.ps1" "DESINFECT-WINDOWS/tools/KVRT.exe" "iso/desinfect-live.iso" "ventoy/ventoy.json"; do
+    if manifest_rel_ok "$good"; then echo "PASS: accepted $good"; else echo "FAIL: rejected $good"; fail=1; fi
+done
+for bad in "../etc/passwd" "DESINFECT-WINDOWS/../../x" "/etc/passwd" "DESINFECT-WINDOWS/a/../../../x" "" "DESINFECT-WINDOWS/x$(printf '\x1b')[2J" "logs/x" "keys/bitlocker.txt"; do
+    if manifest_rel_ok "$bad"; then echo "FAIL: accepted unsafe path '$bad'"; fail=1; else echo "PASS: rejected unsafe path"; fi
+done
+
 exit $fail

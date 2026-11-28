@@ -38,6 +38,9 @@ Start-Transcript -Path (Join-Path $LogDir ("enable-{0}-{1:yyyyMMdd-HHmmss}.log" 
 # accessible to them. Otherwise malware (running as a normal user) could create
 # the folder under ProgramData beforehand, with a manipulated state.json.
 function Test-AdminOnly($path) {
+    # A junction/symlink would make us check (and later icacls /T) its TARGET,
+    # e.g. a system folder. Never accept one.
+    if ((Get-Item -LiteralPath $path -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { return $false }
     $acl = Get-Acl $path
     $sidT = [System.Security.Principal.SecurityIdentifier]
     if ($acl.GetOwner($sidT).Value -notin @($SidAdmins, $SidSystem)) { return $false }
@@ -55,6 +58,9 @@ if ((Test-Path $StateDir) -and -not (Test-AdminOnly $StateDir)) {
     Write-Host "WARNING: $StateDir had a foreign owner or permissions. Moved it to $env:ProgramData\$aside (check it by hand) and starting fresh." -ForegroundColor Yellow
 }
 New-Item -ItemType Directory -Force -Path $StateDir | Out-Null
+if ((Get-Item -LiteralPath $StateDir -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) {
+    throw "$StateDir was replaced by a junction/symlink right after creating it - something on this machine interferes. Not continuing."
+}
 & icacls.exe $StateDir /setowner "*$SidAdmins" /T /Q | Out-Null
 & icacls.exe $StateDir /inheritance:r /grant:r "*${SidAdmins}:(OI)(CI)F" /grant:r "*${SidSystem}:(OI)(CI)F" /T /Q | Out-Null
 if (-not (Test-AdminOnly $StateDir)) { throw "Could not secure $StateDir." }

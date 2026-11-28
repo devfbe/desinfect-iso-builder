@@ -8,7 +8,9 @@
 # Usage (as a normal user, sudo is asked for when needed):
 #   ./prepare-stick.sh /dev/sdX [--iso file.iso]...      # ERASES and formats the stick
 #   ./prepare-stick.sh /dev/sdX --update [--iso ...]     # only write what changed
-#        --verify  additionally read every file back from the stick and check it
+#        Every file on the stick is hashed and compared (the stick was plugged into
+#        an infected machine, so nothing there is trusted). --fast skips hashing
+#        the large ISOs and only compares their size.
 #   ./prepare-stick.sh --dry-run                         # only render to cache/stage
 #   ./prepare-stick.sh --list                            # show candidate USB disks
 set -euo pipefail
@@ -18,9 +20,11 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CACHE="$ROOT/cache"
 # shellcheck source=lib/config.sh
 source "$ROOT/lib/config.sh"
+# shellcheck source=lib/stick.sh
+source "$ROOT/lib/stick.sh"
 
 usage() {
-    sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'
     exit 1
 }
 list_usb() {
@@ -30,13 +34,14 @@ list_usb() {
 }
 
 # --- Arguments ---------------------------------------------------------------
-DEV=""; UPDATE=0; DRYRUN=0; VERIFY=0; ISOS=()
+DEV=""; UPDATE=0; DRYRUN=0; FAST=0; ISOS=()
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --iso)    [[ -f "${2:-}" ]] || die "ISO not found: ${2:-}"; ISOS+=("$(realpath "$2")"); shift 2 ;;
         --update) UPDATE=1; shift ;;
         --dry-run) DRYRUN=1; shift ;;
-        --verify) VERIFY=1; shift ;;
+        --fast)   FAST=1; shift ;;
+        --verify) shift ;;   # old flag, verifying is the default now
         --list)   list_usb; exit 0 ;;
         -h|--help) usage ;;
         /dev/*)   DEV="$1"; shift ;;
@@ -220,7 +225,10 @@ sudo mount -t exfat -o uid="$(id -u)",gid="$(id -g)" "$PART" "$MNT"
 MANIFEST="$MNT/.desinfect-sync"
 declare -A HAVE=() WANT=() SRCHASH=()
 if [[ -f "$MANIFEST" ]]; then
-    while IFS=$'\t' read -r h p; do [[ -n "$p" ]] && HAVE["$p"]="$h"; done <"$MANIFEST"
+    while IFS=$'\t' read -r h p; do
+        if manifest_rel_ok "$p" && [[ "$h" =~ ^[0-9a-f]{64}$ ]]; then HAVE["$p"]="$h"
+        else warn "ignoring a suspicious line in the stick's sync manifest (tampered on the infected machine?)"; fi
+    done <"$MANIFEST"
 fi
 add_dir() {  # $1 source directory, $2 target path on the stick
     local f
@@ -250,7 +258,8 @@ write_manifest() {
 }
 find "$MNT" -name '*.desinfect-part' -delete 2>/dev/null || true   # leftovers of aborted runs
 
-info "Comparing with the stick$([[ $VERIFY -eq 1 ]] && echo ' (--verify: reading everything back from the stick)')"
+if [[ $FAST -eq 1 ]]; then info "Comparing with the stick (--fast: ISOs only by size, everything else by SHA-256)"
+else info "Comparing with the stick (reading every file back and comparing SHA-256; --fast skips the ISOs)"; fi
 todo=(); need=0
 mapfile -t rels < <(printf '%s\n' "${!WANT[@]}" | sort)
 for rel in "${rels[@]}"; do
@@ -261,7 +270,7 @@ for rel in "${rels[@]}"; do
     if [[ ! -f "$dst" ]]; then why="new"
     elif [[ "${HAVE[$rel]:-}" != "${SRCHASH[$rel]}" ]]; then why="changed"
     elif [[ $ssz -ne $dsz ]]; then why="size differs"
-    elif [[ $VERIFY -eq 1 && "$(sha256sum "$dst" | cut -d' ' -f1)" != "${SRCHASH[$rel]}" ]]; then why="checksum wrong"
+    elif [[ ! ( $FAST -eq 1 && "$rel" == iso/* ) && "$(sha256sum "$dst" | cut -d' ' -f1)" != "${SRCHASH[$rel]}" ]]; then why="content changed on the stick"
     fi
     if [[ -n "$why" ]]; then
         todo+=("$rel"); need=$((need + ssz - dsz))
@@ -276,6 +285,12 @@ for rel in "${!HAVE[@]}"; do
         *) echo "    keeping (no longer in the source): $rel" ;;
     esac
 done
+# Files nobody asked for (e.g. dropped there by the infected machine)
+while IFS= read -r -d '' f; do
+    rel="${f#"$MNT"/}"
+    case "$rel" in DESINFECT-WINDOWS/logs/*|DESINFECT-WINDOWS/keys/*) continue ;; esac
+    [[ -n "${WANT[$rel]:-}" ]] || warn "unknown file on the stick: $rel (not written by this script - check it, it may come from the infected machine)"
+done < <(find "$MNT/DESINFECT-WINDOWS" -type f -print0 2>/dev/null)
 echo "    $(( ${#rels[@]} - ${#todo[@]} )) unchanged, ${#todo[@]} to write"
 free=$(df -B1 --output=avail "$MNT" | tail -1)
 (( need < free )) || die "not enough space on the stick: needs $((need/1024/1024)) MiB more, $((free/1024/1024)) MiB free"

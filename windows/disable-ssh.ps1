@@ -52,7 +52,8 @@ if (-not (Test-Path $StateFile)) {
     # Only trust a state file owned by Administrators/SYSTEM (see enable-ssh.ps1)
     $sidT = [System.Security.Principal.SecurityIdentifier]
     $acl = Get-Acl $StateDir
-    $bad = ($acl.GetOwner($sidT).Value -notin @('S-1-5-32-544', 'S-1-5-18')) -or (-not $acl.AreAccessRulesProtected) -or
+    $bad = ((Get-Item -LiteralPath $StateDir -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+           ($acl.GetOwner($sidT).Value -notin @('S-1-5-32-544', 'S-1-5-18')) -or (-not $acl.AreAccessRulesProtected) -or
            @($acl.GetAccessRules($true, $true, $sidT) | Where-Object { $_.IdentityReference.Value -notin @('S-1-5-32-544', 'S-1-5-18') }).Count -gt 0
     if ($bad) { throw "$StateDir has a foreign owner or permissions - not using the state file. Please check by hand." }
     $state = Get-Content $StateFile -Raw | ConvertFrom-Json
