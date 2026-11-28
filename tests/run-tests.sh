@@ -46,4 +46,15 @@ print("PASS: win-autoruns fixture" if ok else "win-autoruns fixture: FAILED")
 sys.exit(0 if ok else 1)
 PY
 
+echo "== Wi-Fi capability parsing (lib/wifi.sh)"
+# shellcheck source=SCRIPTDIR/../lib/wifi.sh
+source "$ROOT/lib/wifi.sh"
+check() {  # $1 description, $2 expected, $3 actual
+    if [[ "$2" == "$3" ]]; then echo "PASS: $1"; else echo "FAIL: $1: expected '$2', got '$3'"; fail=1; fi
+}
+check "AP mode detected (iwlwifi-style output)" yes "$(phy_ap_mode < "$ROOT/tests/data/iw-phy-ap.txt")"
+check "no AP mode (AP/VLAN under software modes does not count)" no "$(phy_ap_mode < "$ROOT/tests/data/iw-phy-noap.txt")"
+check "bands 2.4/5/6" "2.4/5/6 GHz" "$(phy_bands < "$ROOT/tests/data/iw-phy-ap.txt")"
+check "band 2.4 only" "2.4 GHz" "$(phy_bands < "$ROOT/tests/data/iw-phy-noap.txt")"
+
 exit $fail

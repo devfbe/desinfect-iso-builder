@@ -8,6 +8,7 @@ echo "== building the system profile (nixosConfigurations.desinfect.config.syste
 SP="$(nix build --no-link --print-out-paths "$ROOT#nixosConfigurations.desinfect.config.system.path")"
 echo "   $SP"
 missing=0; n=0
+# shellcheck disable=SC2016  # the backticks below are literal Markdown
 while read -r cmd; do
     n=$((n + 1))
     if [[ ! -e "$SP/bin/$cmd" ]]; then echo "MISSING command: $cmd"; missing=$((missing + 1)); fi

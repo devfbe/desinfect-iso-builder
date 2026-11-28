@@ -1,0 +1,20 @@
+Wiphy phy0
+	max # scan SSIDs: 20
+	Supported Ciphers:
+		* WEP40 (00-0f-ac:1)
+		* CCMP-128 (00-0f-ac:4)
+	Supported interface modes:
+		 * IBSS
+		 * managed
+		 * AP
+		 * AP/VLAN
+		 * monitor
+	Band 1:
+		Capabilities: 0x19ef
+	Band 2:
+		Capabilities: 0x19ef
+	Band 4:
+		Capabilities: 0x19ef
+	software interface modes (can always be added):
+		 * AP/VLAN
+		 * monitor

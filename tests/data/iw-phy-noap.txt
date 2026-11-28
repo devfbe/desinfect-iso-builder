@@ -1,0 +1,10 @@
+Wiphy phy1
+	Supported interface modes:
+		 * IBSS
+		 * managed
+		 * monitor
+	Band 1:
+		Capabilities: 0x1
+	software interface modes (can always be added):
+		 * AP/VLAN
+		 * monitor
