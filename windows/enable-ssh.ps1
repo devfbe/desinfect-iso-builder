@@ -48,14 +48,35 @@ function Test-AdminOnly($path) {
     return $true
 }
 if ((Test-Path $StateDir) -and -not (Test-AdminOnly $StateDir)) {
-    Write-Host "WARNING: $StateDir has a foreign owner or permissions - discarding and recreating it." -ForegroundColor Yellow
-    Remove-Item $StateDir -Recurse -Force
+    # Do not delete recursively: the folder is not ours and may contain junctions
+    # that would make an admin delete files elsewhere. Rename it out of the way.
+    $aside = "desinfect.untrusted-{0:yyyyMMdd-HHmmss}" -f (Get-Date)
+    Rename-Item -LiteralPath $StateDir -NewName $aside
+    Write-Host "WARNING: $StateDir had a foreign owner or permissions. Moved it to $env:ProgramData\$aside (check it by hand) and starting fresh." -ForegroundColor Yellow
 }
 New-Item -ItemType Directory -Force -Path $StateDir | Out-Null
 & icacls.exe $StateDir /setowner "*$SidAdmins" /T /Q | Out-Null
 & icacls.exe $StateDir /inheritance:r /grant:r "*${SidAdmins}:(OI)(CI)F" /grant:r "*${SidSystem}:(OI)(CI)F" /T /Q | Out-Null
 if (-not (Test-AdminOnly $StateDir)) { throw "Could not secure $StateDir." }
 function Step($msg) { Write-Host "`n==> $msg" -ForegroundColor Cyan }
+# Trusted only if: no reparse point (junction/symlink), owner is Administrators,
+# SYSTEM or TrustedInstaller, and nobody else has any write/delete/ACL right.
+# Read access for others (e.g. Authenticated Users) is fine.
+function Test-NoForeignWrite($path) {
+    $item = Get-Item -LiteralPath $path -Force
+    if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { return $false }
+    $acl = Get-Acl -LiteralPath $path
+    $sidT = [System.Security.Principal.SecurityIdentifier]
+    $trusted = @('S-1-5-32-544', 'S-1-5-18', 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464')
+    if ($acl.GetOwner($sidT).Value -notin $trusted) { return $false }
+    $write = [System.Security.AccessControl.FileSystemRights]'WriteData, AppendData, WriteExtendedAttributes, WriteAttributes, Delete, DeleteSubdirectoriesAndFiles, ChangePermissions, TakeOwnership'
+    foreach ($r in $acl.GetAccessRules($true, $true, $sidT)) {
+        if ($r.AccessControlType -ne 'Allow') { continue }
+        if ($r.PropagationFlags -band [System.Security.AccessControl.PropagationFlags]::InheritOnly) { continue }
+        if (($r.FileSystemRights -band $write) -and $r.IdentityReference.Value -notin $trusted) { return $false }
+    }
+    return $true
+}
 
 # Load or create the state, so that disable-ssh.ps1 only undoes what we created
 if (Test-Path $StateFile) {
@@ -115,6 +136,16 @@ if ($svc -and -not $state.InstallMethod) {
     }
     Save-State
 }
+
+# sshd reads its config and the admin keys from ProgramData\ssh. If that folder
+# existed before and a normal user (malware) may write there, every line we
+# keep from it would be attacker controlled. Refuse instead of trusting it.
+foreach ($p in @($SshData, (Join-Path $SshData 'sshd_config'), (Join-Path $SshData 'administrators_authorized_keys'))) {
+    if ((Test-Path -LiteralPath $p) -and -not (Test-NoForeignWrite $p)) {
+        throw "$p is writable by non-admins or is a junction/symlink. Not trusting it. Check its owner and permissions (icacls `"$p`") and fix or remove it, then run again."
+    }
+}
+Write-Host "Checked ${SshData} (where present): no junctions, no write access for non-admins."
 
 # Start once so that host keys and the default sshd_config get created
 Start-Service sshd
